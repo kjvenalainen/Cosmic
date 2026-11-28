@@ -299,7 +299,15 @@ public class PacketCreator {
 
     private static void addCharEquips(final OutPacket p, Character chr) {
         Inventory equip = chr.getInventory(InventoryType.EQUIPPED);
-        Collection<Item> ii = ItemInformationProvider.getInstance().canWearEquipment(chr, equip.list());
+        ItemInformationProvider itemInformationProvider = ItemInformationProvider.getInstance();
+        Collection<Item> equippedItems = equip.list();
+        Collection<Item> ii = new ArrayList<>(itemInformationProvider.canWearEquipment(chr, equippedItems));
+        for (Item item : equippedItems) {
+            // Cash equipment is appearance gear; keep it visible even when its stat requirements are unmet.
+            if (itemInformationProvider.isCash(item.getItemId()) && !ii.contains(item)) {
+                ii.add(item);
+            }
+        }
         Map<Short, Integer> myEquip = new LinkedHashMap<>();
         Map<Short, Integer> maskedEquip = new LinkedHashMap<>();
         for (Item item : ii) {
