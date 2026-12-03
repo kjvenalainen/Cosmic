@@ -7,8 +7,8 @@
     <canvas name="iconRaw" width="25" height="31">
       <vector name="origin" x="-4" y="32"/>
     </canvas>
-    <string name="islot" value="Cp"/>
-    <string name="vslot" value="Cp"/>
+    <string name="islot" value="So"/>
+    <string name="vslot" value="So"/>
     <int name="reqJob" value="0"/>
     <int name="reqLevel" value="0"/>
     <int name="reqSTR" value="0"/>

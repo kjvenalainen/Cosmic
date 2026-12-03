@@ -303,8 +303,10 @@ public class PacketCreator {
         Collection<Item> equippedItems = equip.list();
         Collection<Item> ii = new ArrayList<>(itemInformationProvider.canWearEquipment(chr, equippedItems));
         for (Item item : equippedItems) {
-            // Cash equipment is appearance gear; keep it visible even when its stat requirements are unmet.
-            if (itemInformationProvider.isCash(item.getItemId()) && !ii.contains(item)) {
+            // Cash appearance slots are encoded 100 positions after their regular equipment slots.
+            short position = item.getPosition();
+            boolean appearanceSlot = position <= -101 && position >= -111;
+            if ((appearanceSlot || itemInformationProvider.isCash(item.getItemId())) && !ii.contains(item)) {
                 ii.add(item);
             }
         }
