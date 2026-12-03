@@ -211,6 +211,7 @@ public class ServerConfig {
 
     //Quest Configuration
     public boolean USE_QUEST_RATE;
+    public boolean USE_SOURCE_LEVEL_EXP_SCALING = true;
 
     //Quest Points Configuration
     public int QUEST_POINT_REPEATABLE_INTERVAL;

@@ -23,6 +23,7 @@ package server.quest.actions;
 
 import client.Character;
 import config.YamlConfig;
+import constants.game.ExpTable;
 import provider.Data;
 import provider.DataTool;
 import server.quest.Quest;
@@ -47,14 +48,16 @@ public class ExpAction extends AbstractQuestAction {
 
     @Override
     public void run(Character chr, Integer extSelection) {
-        runAction(chr, exp);
+        runAction(chr, exp, Quest.getInstance(questID));
     }
 
-    public static void runAction(Character chr, int gain) {
-        if (!YamlConfig.config.server.USE_QUEST_RATE) {
-            chr.gainExp(gain * chr.getExpRate(), true, true);
-        } else {
-            chr.gainExp(gain * chr.getQuestExpRate(), true, true);
-        }
+    public static void runAction(Character chr, int gain, Quest quest) {
+        int rate = YamlConfig.config.server.USE_QUEST_RATE ? chr.getQuestExpRate() : chr.getExpRate();
+        double multiplier = chr.hasNoviceExpRate() || !YamlConfig.config.server.USE_SOURCE_LEVEL_EXP_SCALING
+                ? 1 : ExpTable.getSourceExpMultiplier(chr.getLevel(), quest.getMinimumLevel());
+        long scaledGain = (long) gain * rate;
+        // Clamp before the final multiplication to avoid overflowing the EXP award.
+        double award = (double) scaledGain * multiplier;
+        chr.gainExp((int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, award)), true, true);
     }
-} 
+}

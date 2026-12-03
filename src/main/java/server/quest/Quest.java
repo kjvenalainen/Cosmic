@@ -639,6 +639,11 @@ public class Quest {
         return false;
     }
 
+    public int getMinimumLevel() {
+        MinLevelRequirement requirement = (MinLevelRequirement) startReqs.get(QuestRequirementType.MIN_LEVEL);
+        return requirement == null ? 1 : requirement.getMinLevel();
+    }
+
     public int getMedalRequirement() {
         Integer medalid = medals.get(id);
         return medalid != null ? medalid : -1;

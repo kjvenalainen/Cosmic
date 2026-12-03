@@ -46,6 +46,10 @@ public class MinLevelRequirement extends AbstractQuestRequirement {
     }
 
 
+    public int getMinLevel() {
+        return minLevel;
+    }
+
     @Override
     public boolean check(Character chr, Integer npcid) {
         return chr.getLevel() >= minLevel;

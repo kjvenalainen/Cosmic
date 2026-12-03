@@ -74,7 +74,7 @@ public class QuestActionManager extends NPCConversationManager {
 
     @Override
     public void gainExp(int gain) {
-        ExpAction.runAction(getPlayer(), gain);
+        ExpAction.runAction(getPlayer(), gain, Quest.getInstance(quest));
     }
 
     @Override

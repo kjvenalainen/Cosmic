@@ -31,6 +31,21 @@ public final class ExpTable {
         return level > 200 ? 2000000000 : exp[level];
     }
 
+    public static double getSourceExpMultiplier(int playerLevel, int sourceLevel) {
+        int level = Math.min(playerLevel, sourceLevel);
+        if (level < 10) {
+            return 3.0;
+        }
+
+        // Keep level 10 at 3x and make level 50 twice as hard as the old 72x curve.
+        // Interpolating adjusted EXP also extends that linear growth beyond level 50.
+        double levelTenAdjustedExp = getExpNeededForLevel(10) / 3.0;
+        double levelFiftyAdjustedExp = getExpNeededForLevel(50) / 36.0;
+        double adjustedExp = levelTenAdjustedExp
+                + (level - 10) * (levelFiftyAdjustedExp - levelTenAdjustedExp) / 40.0;
+        return getExpNeededForLevel(level) / adjustedExp;
+    }
+
     public static int getTamenessNeededForLevel(int level) {
         return pet[level];
     }

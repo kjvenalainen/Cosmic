@@ -23,6 +23,7 @@ package server.life;
 
 import client.BuffStat;
 import client.Character;
+import constants.game.ExpTable;
 import client.Client;
 import client.FamilyEntry;
 import client.Job;
@@ -730,6 +731,7 @@ public class Monster extends AbstractLoadedLife {
             if (personalExp != null) {
                 personalExp *= getStatusExpMultiplier(attacker, hasPartySharers);
                 personalExp *= attacker.getExpRate();
+                personalExp *= attacker.hasNoviceExpRate() || !YamlConfig.config.server.USE_SOURCE_LEVEL_EXP_SCALING ? 1.0f : (float) ExpTable.getSourceExpMultiplier(attacker.getLevel(), getLevel());
             } else {
                 personalExp = 0.0f;
             }
@@ -744,6 +746,7 @@ public class Monster extends AbstractLoadedLife {
             if (partyExp != null) {
                 partyExp *= getStatusExpMultiplier(attacker, hasPartySharers);
                 partyExp *= attacker.getExpRate();
+                partyExp *= attacker.hasNoviceExpRate() || !YamlConfig.config.server.USE_SOURCE_LEVEL_EXP_SCALING ? 1.0f : (float) ExpTable.getSourceExpMultiplier(attacker.getLevel(), getLevel());
                 partyExp *= YamlConfig.config.server.PARTY_BONUS_EXP_RATE;
             } else {
                 partyExp = 0.0f;
