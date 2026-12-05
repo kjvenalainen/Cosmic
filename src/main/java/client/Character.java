@@ -7939,6 +7939,71 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    /** Switch Explorer branches without granting the rewards for a new advancement. */
+    public synchronized boolean switchExplorerJob(int branch) {
+        int stage = ExplorerJobSwitch.stage(job);
+        Job target = ExplorerJobSwitch.target(branch, stage);
+        int cost = ExplorerJobSwitch.cost(stage);
+        if (getMapId() != MapId.SLEEPYWOOD || getLevel() < 30 || target == null) {
+            return false;
+        }
+
+        petLock.lock();
+        try {
+            if (getMeso() < cost) {
+                return false;
+            }
+            gainMeso(-cost, true);
+        } finally {
+            petLock.unlock();
+        }
+
+        // Keep beginner and special skills, but clear Explorer job skills from every branch.
+        for (Entry<Skill, SkillEntry> entry : new ArrayList<>(skills.entrySet())) {
+            int skillJob = entry.getKey().getId() / 10000;
+            if (skillJob >= 100 && skillJob <= 522 && !entry.getKey().isBeginnerSkill()) {
+                SkillEntry skill = entry.getValue();
+                changeSkillLevel(entry.getKey(), (byte) 0, skill.masterlevel, skill.expiration);
+            }
+        }
+
+        if (canRecvPartySearchInvite && getParty() == null) {
+            updatePartySearchAvailability(false);
+            job = target;
+            updatePartySearchAvailability(true);
+        } else {
+            job = target;
+        }
+
+        effLock.lock();
+        statWlock.lock();
+        try {
+            int refundedAp = remainingAp + str + dex + int_ + luk - 16 + hpMpApUsed;
+            setHpMpApUsed(0);
+            updateStrDexIntLukSp(4, 4, 4, 4, refundedAp,
+                    ExplorerJobSwitch.skillPoints(level, target, stage), 0);
+            recalcLocalStats();
+            updateSingleStat(Stat.JOB, target.getId());
+        } finally {
+            statWlock.unlock();
+            effLock.unlock();
+        }
+
+        setMasteries(target.getId());
+        setMPC(new PartyCharacter(this));
+        silentPartyUpdate();
+        if (guildid > 0) {
+            getGuild().broadcast(PacketCreator.jobMessage(0, target.getId(), name), getId());
+        }
+        Family family = getFamily();
+        if (family != null) {
+            family.broadcast(PacketCreator.jobMessage(1, target.getId(), name), getId());
+        }
+        guildUpdate();
+        broadcastChangeJob();
+        return true;
+    }
+
     public void removeVisibleMapObject(MapObject mo) {
         visibleMapObjects.remove(mo);
     }

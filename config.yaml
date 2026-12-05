@@ -454,4 +454,5 @@ server:
     #Any NPC ids that should search for a js override script (useful if they already have wz entries since otherwise they're ignored).
     NPCS_SCRIPTABLE:
       #9200000: Talk to Cody # Cody
+      9010010: Talk to Cassandra # Cassandra
       9001105: Rescue Gaga!  # Grandpa moon bunny
