@@ -6031,7 +6031,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void handleEnergyChargeGain() { // to get here energychargelevel has to be > 0
-        Skill energycharge = isCygnus() ? SkillFactory.getSkill(ThunderBreaker.ENERGY_CHARGE) : SkillFactory.getSkill(Marauder.ENERGY_CHARGE);
+        Skill energycharge = job.isA(Job.THUNDERBREAKER1) ? SkillFactory.getSkill(ThunderBreaker.ENERGY_CHARGE) : SkillFactory.getSkill(Marauder.ENERGY_CHARGE);
         StatEffect ceffect;
         ceffect = energycharge.getEffect(getSkillLevel(energycharge));
         TimerManager tMan = TimerManager.getInstance();
@@ -6065,7 +6065,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void handleOrbconsume() {
-        int skillid = isCygnus() ? DawnWarrior.COMBO : Crusader.COMBO;
+        int skillid = job.isA(Job.DAWNWARRIOR1) ? DawnWarrior.COMBO : Crusader.COMBO;
         Skill combo = SkillFactory.getSkill(skillid);
         List<Pair<BuffStat, Integer>> stat = Collections.singletonList(new Pair<>(BuffStat.COMBO, 1));
         setBuffedValue(BuffStat.COMBO, 1);
@@ -7706,7 +7706,7 @@ public class Character extends AbstractCharacterObject {
             }
 
             if (energybar == 15000) {
-                Skill energycharge = isCygnus() ? SkillFactory.getSkill(ThunderBreaker.ENERGY_CHARGE) : SkillFactory.getSkill(Marauder.ENERGY_CHARGE);
+                Skill energycharge = job.isA(Job.THUNDERBREAKER1) ? SkillFactory.getSkill(ThunderBreaker.ENERGY_CHARGE) : SkillFactory.getSkill(Marauder.ENERGY_CHARGE);
                 StatEffect ceffect = energycharge.getEffect(getSkillLevel(energycharge));
                 localwatk += ceffect.getWatk();
             }
@@ -7715,7 +7715,9 @@ public class Character extends AbstractCharacterObject {
             if (mwarr != null) {
                 localstr += getStr() * mwarr / 100;
                 localdex += getDex() * mwarr / 100;
-                localint_ += getInt() * mwarr / 100;
+                int mapleWarriorInt = getInt() * mwarr / 100;
+                localint_ += mapleWarriorInt;
+                localmagic += mapleWarriorInt;
                 localluk += getLuk() * mwarr / 100;
             }
             if (job.isA(Job.BOWMAN)) {

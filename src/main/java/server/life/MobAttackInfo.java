@@ -30,6 +30,8 @@ public class MobAttackInfo {
     private int diseaseSkill;
     private int diseaseLevel;
     private int mpCon;
+    private boolean magic;
+    private Integer damage;
 
     public MobAttackInfo(int mobId, int attackId) {
     }
@@ -72,5 +74,21 @@ public class MobAttackInfo {
 
     public int getMpCon() {
         return mpCon;
+    }
+
+    public void setMagic(boolean magic) {
+        this.magic = magic;
+    }
+
+    public boolean isMagic() {
+        return magic;
+    }
+
+    public void setDamage(Integer damage) {
+        this.damage = damage;
+    }
+
+    public Integer getDamage() {
+        return damage;
     }
 }

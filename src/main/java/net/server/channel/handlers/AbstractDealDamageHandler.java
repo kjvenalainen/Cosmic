@@ -26,6 +26,9 @@ import client.Character;
 import client.Job;
 import client.Skill;
 import client.SkillFactory;
+import client.inventory.InventoryType;
+import client.inventory.Item;
+import client.inventory.WeaponType;
 import client.autoban.AutobanFactory;
 import client.status.MonsterStatus;
 import client.status.MonsterStatusEffect;
@@ -35,6 +38,7 @@ import constants.id.ItemId;
 import constants.id.MapId;
 import constants.id.MobId;
 import constants.skills.Aran;
+import constants.skills.Archer;
 import constants.skills.Assassin;
 import constants.skills.Bandit;
 import constants.skills.Beginner;
@@ -48,6 +52,7 @@ import constants.skills.Cleric;
 import constants.skills.Corsair;
 import constants.skills.Crossbowman;
 import constants.skills.Crusader;
+import constants.skills.DarkKnight;
 import constants.skills.DawnWarrior;
 import constants.skills.DragonKnight;
 import constants.skills.Evan;
@@ -84,6 +89,7 @@ import net.packet.InPacket;
 import net.server.PlayerBuffValueHolder;
 import scripting.AbstractPlayerInteraction;
 import server.StatEffect;
+import server.ItemInformationProvider;
 import server.TimerManager;
 import server.life.Element;
 import server.life.ElementalEffectiveness;
@@ -173,7 +179,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     return;
                 }
 
-                if (player.getMp() < attackEffect.getMpCon()) {
+                if (attack.skill != Aran.BODY_PRESSURE && attack.skill != Marauder.ENERGY_CHARGE
+                        && attack.skill != ThunderBreaker.ENERGY_CHARGE && player.getMp() < attackEffect.getMpCon()) {
                     AutobanFactory.MPCON.addPoint(player.getAutobanManager(), "Skill: " + attack.skill + "; Player MP: " + player.getMp() + "; MP Needed: " + attackEffect.getMpCon());
                 }
 
@@ -352,7 +359,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             if (player.getSkillLevel(type) > 0) {
                                 StatEffect DoT = type.getEffect(player.getSkillLevel(type));
                                 MonsterStatusEffect monsterStatusEffect = new MonsterStatusEffect(Collections.singletonMap(MonsterStatus.POISON, 1), type, null, false);
-                                monster.applyStatus(player, monsterStatusEffect, true, DoT.getDuration(), false);
+                                Skill elementalBoost = SkillFactory.getSkill(Corsair.ELEMENTAL_BOOST);
+                                int boostLevel = player.getSkillLevel(elementalBoost);
+                                int boostPercent = boostLevel > 0 ? elementalBoost.getEffect(boostLevel).getX() : 0;
+                                monster.applyStatus(player, monsterStatusEffect, false, DoT.getDuration(), false,
+                                        totDamageToOneMonster, boostPercent);
                             }
                         }
                     }
@@ -617,18 +628,30 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         // Find the base damage to base futher calculations on.
         // Several skills have their own formula in this section.
         long calcDmgMax;
+        int totalWatk = chr.getTotalWatk();
+        int totalMagic = chr.getTotalMagic();
+        Integer echoAttack = chr.getBuffedValue(BuffStat.ECHO_OF_HERO);
+        if (echoAttack != null) {
+            int echoPercent = Math.max(0, Math.min(100, echoAttack));
+            totalWatk += totalWatk * echoPercent / 100;
+            totalMagic += totalMagic * echoPercent / 100;
+        }
 
         if (magic && ret.skill != 0) {   // thanks onechord for noticing a few false positives stemming from maxdmg as 0
-            calcDmgMax = (long) (Math.ceil((chr.getTotalMagic() * Math.ceil(chr.getTotalMagic() / 1000.0) + chr.getTotalMagic()) / 30.0) + Math.ceil(chr.getTotalInt() / 200.0));
+            calcDmgMax = (long) (Math.ceil((totalMagic * Math.ceil(totalMagic / 1000.0) + totalMagic) / 30.0) + Math.ceil(chr.getTotalInt() / 200.0));
         } else if (ret.skill == 4001344 || ret.skill == NightWalker.LUCKY_SEVEN || ret.skill == NightLord.TRIPLE_THROW) {
-            calcDmgMax = (long) ((chr.getTotalLuk() * 5) * Math.ceil(chr.getTotalWatk() / 100.0));
+            calcDmgMax = (long) Math.ceil(chr.getTotalLuk() * 5.0 * totalWatk / 100.0);
         } else if (ret.skill == DragonKnight.DRAGON_ROAR) {
-            calcDmgMax = (long) ((chr.getTotalStr() * 4 + chr.getTotalDex()) * Math.ceil(chr.getTotalWatk() / 100.0));
+            calcDmgMax = (long) Math.ceil((chr.getTotalStr() * 4.0 + chr.getTotalDex()) * totalWatk / 100.0);
         } else if (ret.skill == NightLord.VENOMOUS_STAR || ret.skill == Shadower.VENOMOUS_STAB) {
-            calcDmgMax = (long) (Math.ceil((18.5 * (chr.getTotalStr() + chr.getTotalLuk()) + chr.getTotalDex() * 2) / 100.0) * chr.calculateMaxBaseDamage(chr.getTotalWatk()));
+            calcDmgMax = (long) (Math.ceil((18.5 * (chr.getTotalStr() + chr.getTotalLuk()) + chr.getTotalDex() * 2) / 100.0) * chr.calculateMaxBaseDamage(totalWatk));
         } else {
-            calcDmgMax = chr.calculateMaxBaseDamage(chr.getTotalWatk());
+            calcDmgMax = chr.calculateMaxBaseDamage(totalWatk);
+            if (!magic) {
+                calcDmgMax = applyPhysicalStanceMaxDamage(chr, totalWatk, ret.skill, ret.stance, ranged, calcDmgMax);
+            }
         }
+        double skillDamageMultiplier = 1.0;
 
         StatEffect effect = null;
         if (ret.skill != 0) {
@@ -659,69 +682,74 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                 }
 
-                calcDmgMax *= effect.getMatk();
                 if (ret.skill == Cleric.HEAL) {
-                    // This formula is still a bit wonky, but it is fairly accurate.
-                    calcDmgMax = (int) Math.round((chr.getTotalInt() * 4.8 + chr.getTotalLuk() * 4) * chr.getTotalMagic() / 1000);
-                    calcDmgMax = calcDmgMax * effect.getHp() / 100;
-
+                    calcDmgMax = calculateHealUndeadMaxDamage(chr, ret.numAttacked, totalMagic);
                     ret.speed = 7;
+                } else {
+                    skillDamageMultiplier *= Math.max(0, effect.getMatk());
                 }
             } else if (ret.skill == Hermit.SHADOW_MESO) {
                 // Shadow Meso also has its own formula
                 calcDmgMax = effect.getMoneyCon() * 10;
                 calcDmgMax = (int) Math.floor(calcDmgMax * 1.5);
             } else {
-                // Normal damage formula for skills
-                calcDmgMax = calcDmgMax * effect.getDamage() / 100;
+                skillDamageMultiplier *= Math.max(0, effect.getDamage()) / 100.0;
             }
         }
 
         Integer comboBuff = chr.getBuffedValue(BuffStat.COMBO);
         if (comboBuff != null && comboBuff > 0) {
-            int oid = chr.isCygnus() ? DawnWarrior.COMBO : Crusader.COMBO;
-            int advcomboid = chr.isCygnus() ? DawnWarrior.ADVANCED_COMBO : Hero.ADVANCED_COMBO;
-
-            if (comboBuff > 6) {
-                // Advanced Combo
-                StatEffect ceffect = SkillFactory.getSkill(advcomboid).getEffect(chr.getSkillLevel(advcomboid));
-                calcDmgMax = (long) Math.floor(calcDmgMax * (ceffect.getDamage() + 50) / 100 + 0.20 + (comboBuff - 5) * 0.04);
-            } else {
-                // Normal Combo
-                int skillLv = chr.getSkillLevel(oid);
-                if (skillLv <= 0 || chr.isGM()) {
-                    skillLv = SkillFactory.getSkill(oid).getMaxLevel();
+            boolean dawnWarrior = chr.getJob().isA(Job.DAWNWARRIOR1);
+            int comboSkillId = dawnWarrior ? DawnWarrior.COMBO : Crusader.COMBO;
+            int advancedComboSkillId = dawnWarrior ? DawnWarrior.ADVANCED_COMBO : Hero.ADVANCED_COMBO;
+            int selectedComboSkillId = comboBuff > 6 && chr.getSkillLevel(advancedComboSkillId) > 0
+                    ? advancedComboSkillId : comboSkillId;
+            Skill comboSkill = SkillFactory.getSkill(selectedComboSkillId);
+            int comboLevel = chr.getSkillLevel(comboSkill);
+            if (comboLevel <= 0 && chr.isGM()) {
+                comboLevel = comboSkill.getMaxLevel();
+            }
+            if (comboLevel > 0) {
+                int orbs = Math.max(1, comboBuff - 1);
+                double comboMultiplier = Math.max(100, comboSkill.getEffect(comboLevel).getDamage()) / 100.0;
+                if (orbs <= 5) {
+                    comboMultiplier += Math.max(0, (orbs - 1) * comboLevel / 6) / 100.0;
+                } else {
+                    comboMultiplier += 0.20 + (orbs - 5) * 0.04;
                 }
-
-                if (skillLv > 0) {
-                    StatEffect ceffect = SkillFactory.getSkill(oid).getEffect(skillLv);
-                    calcDmgMax = (long) Math.floor(calcDmgMax * (ceffect.getDamage() + 50) / 100 + Math.floor((comboBuff - 1) * (skillLv / 6)) / 100);
-                }
+                skillDamageMultiplier *= comboMultiplier;
             }
 
             if (GameConstants.isFinisherSkill(ret.skill)) {
                 // Finisher skills do more damage based on how many orbs the player has.
                 int orbs = comboBuff - 1;
                 if (orbs == 2) {
-                    calcDmgMax *= 1.2;
+                    skillDamageMultiplier *= 1.2;
                 } else if (orbs == 3) {
-                    calcDmgMax *= 1.54;
+                    skillDamageMultiplier *= 1.54;
                 } else if (orbs == 4) {
-                    calcDmgMax *= 2;
+                    skillDamageMultiplier *= 2;
                 } else if (orbs >= 5) {
-                    calcDmgMax *= 2.5;
+                    skillDamageMultiplier *= 2.5;
                 }
             }
         }
 
-        if (chr.getEnergyBar() == 15000) {
-            int energycharge = chr.isCygnus() ? ThunderBreaker.ENERGY_CHARGE : Marauder.ENERGY_CHARGE;
-            StatEffect ceffect = SkillFactory.getSkill(energycharge).getEffect(chr.getSkillLevel(energycharge));
-            calcDmgMax *= (100 + ceffect.getDamage()) / 100;
-        }
-
         int bonusDmgBuff = 100;
         for (PlayerBuffValueHolder pbvh : chr.getAllBuffs()) {
+            if (pbvh.effect.getBuffSourceId() == Marauder.ENERGY_CHARGE
+                    || pbvh.effect.getBuffSourceId() == ThunderBreaker.ENERGY_CHARGE) {
+                continue;
+            }
+            if (pbvh.effect.getBuffSourceId() == Beginner.ECHO_OF_HERO
+                    || pbvh.effect.getBuffSourceId() == Noblesse.ECHO_OF_HERO
+                    || pbvh.effect.getBuffSourceId() == Legend.ECHO_OF_HERO
+                    || pbvh.effect.getBuffSourceId() == Evan.ECHO_OF_HERO) {
+                continue;
+            }
+            if (pbvh.effect.getWatk() != 0 || pbvh.effect.getMatk() != 0) {
+                continue;
+            }
             int bonusDmg = pbvh.effect.getDamage() - 100;
             bonusDmgBuff += bonusDmg;
         }
@@ -731,26 +759,30 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             calcDmgMax = (long) Math.ceil(calcDmgMax * dmgBuff);
         }
 
+        Skill berserk = SkillFactory.getSkill(DarkKnight.BERSERK);
+        int berserkLevel = chr.getSkillLevel(berserk);
+        if (chr.getJob() == Job.DARKKNIGHT && berserkLevel > 0) {
+            StatEffect berserkEffect = berserk.getEffect(berserkLevel);
+            if ((long) chr.getHp() * 100 <= (long) chr.getCurrentMaxHp() * berserkEffect.getX()) {
+                calcDmgMax += calcDmgMax * Math.max(0, berserkEffect.getDamage()) / 100;
+            }
+        }
+
         if (chr.getMapId() >= MapId.ARAN_TUTORIAL_START && chr.getMapId() <= MapId.ARAN_TUTORIAL_MAX) {
             calcDmgMax += 80000; // Aran Tutorial.
         }
 
-        boolean canCrit = chr.getJob().isA((Job.BOWMAN)) || chr.getJob().isA(Job.THIEF) || chr.getJob().isA(Job.NIGHTWALKER1) || chr.getJob().isA(Job.WINDARCHER1) || chr.getJob() == Job.ARAN3 || chr.getJob() == Job.ARAN4 || chr.getJob() == Job.MARAUDER || chr.getJob() == Job.BUCCANEER;
+        boolean sharpEyes = !magic && chr.getBuffedValue(BuffStat.SHARP_EYES) != null;
 
-        if (chr.getBuffEffect(BuffStat.SHARP_EYES) != null) {
-            // Any class that has sharp eyes can crit. Also, since it stacks with normal crit go ahead
-            // and calc it in.
-
-            canCrit = true;
-            calcDmgMax *= 1.4;
-        }
-
-        boolean shadowPartner = chr.getBuffEffect(BuffStat.SHADOWPARTNER) != null;
+        Integer shadowPartnerValue = chr.getBuffedValue(BuffStat.SHADOWPARTNER);
+        boolean shadowPartner = shadowPartnerValue != null;
+        int shadowPartnerPercent = shadowPartner ? Math.max(0, Math.min(100, shadowPartnerValue)) : 0;
 
         if (ret.skill != 0) {
             int fixed = ret.getAttackEffect(chr, SkillFactory.getSkill(ret.skill)).getFixDamage();
             if (fixed > 0) {
                 calcDmgMax = fixed;
+                skillDamageMultiplier = 1.0;
             }
         }
         for (int i = 0; i < ret.numAttacked; i++) {
@@ -761,50 +793,46 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             short delay = p.readShort();
             List<Integer> damageLines = new ArrayList<>();
             final Monster monster = chr.getMap().getMonsterByOid(oid);
+            long targetMaxDamage = calcDmgMax;
+            double chargeDamageMultiplier = 1.0;
+            Element chargeElement = null;
             if (chr.getBuffEffect(BuffStat.WK_CHARGE) != null) {
-                // Charge, so now we need to check elemental effectiveness
-                int sourceID = chr.getBuffSource(BuffStat.WK_CHARGE);
-                int level = chr.getBuffedValue(BuffStat.WK_CHARGE);
-                if (monster != null) {
-                    if (sourceID == WhiteKnight.BW_FIRE_CHARGE || sourceID == WhiteKnight.SWORD_FIRE_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.FIRE) == ElementalEffectiveness.WEAK) {
-                            calcDmgMax *= 1.05 + level * 0.015;
-                        }
-                    } else if (sourceID == WhiteKnight.BW_ICE_CHARGE || sourceID == WhiteKnight.SWORD_ICE_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.ICE) == ElementalEffectiveness.WEAK) {
-                            calcDmgMax *= 1.05 + level * 0.015;
-                        }
-                    } else if (sourceID == WhiteKnight.BW_LIT_CHARGE || sourceID == WhiteKnight.SWORD_LIT_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.LIGHTING) == ElementalEffectiveness.WEAK) {
-                            calcDmgMax *= 1.05 + level * 0.015;
-                        }
-                    } else if (sourceID == Paladin.BW_HOLY_CHARGE || sourceID == Paladin.SWORD_HOLY_CHARGE) {
-                        if (monster.getStats().getEffectiveness(Element.HOLY) == ElementalEffectiveness.WEAK) {
-                            calcDmgMax *= 1.2 + level * 0.015;
+                int sourceId = chr.getBuffSource(BuffStat.WK_CHARGE);
+                Skill chargeSkill = SkillFactory.getSkill(sourceId);
+                int chargeLevel = chr.getSkillLevel(chargeSkill);
+                chargeElement = weaponChargeElement(sourceId);
+                if (!magic && chargeElement != null && chargeLevel > 0) {
+                    StatEffect chargeEffect = chargeSkill.getEffect(chargeLevel);
+                    chargeDamageMultiplier = Math.max(0, chargeEffect.getDamage()) / 100.0;
+                    if (monster != null) {
+                        ElementalEffectiveness effectiveness = monster.getElementalEffectiveness(chargeElement);
+                        if (effectiveness == ElementalEffectiveness.WEAK || effectiveness == ElementalEffectiveness.STRONG) {
+                            boolean holy = chargeElement == Element.HOLY;
+                            double multiplier = effectiveness == ElementalEffectiveness.WEAK
+                                    ? (holy ? 1.2 : 1.05) + chargeLevel * 0.015
+                                    : (holy ? 0.8 : 0.95) - chargeLevel * 0.015;
+                            targetMaxDamage = (long) Math.floor(targetMaxDamage * Math.max(0, multiplier));
+                        } else if (effectiveness == ElementalEffectiveness.IMMUNE) {
+                            targetMaxDamage = 1;
                         }
                     }
-                } else {
-                    // Since we already know the skill has an elemental attribute, but we dont know if the monster is weak or not, lets
-                    // take the safe approach and just assume they are weak.
-                    calcDmgMax *= 1.5;
                 }
             }
 
             if (ret.skill != 0) {
                 Skill skill = SkillFactory.getSkill(ret.skill);
-                if (skill.getElement() != Element.NEUTRAL && chr.getBuffedValue(BuffStat.ELEMENTAL_RESET) == null) {
+                boolean resetMagicElement = magic && chr.getBuffedValue(BuffStat.ELEMENTAL_RESET) != null;
+                if (skill.getElement() != Element.NEUTRAL && skill.getElement() != chargeElement && !resetMagicElement) {
                     // The skill has an element effect, so we need to factor that in.
                     if (monster != null) {
                         ElementalEffectiveness eff = monster.getElementalEffectiveness(skill.getElement());
                         if (eff == ElementalEffectiveness.WEAK) {
-                            calcDmgMax *= 1.5;
+                            targetMaxDamage *= 1.5;
                         } else if (eff == ElementalEffectiveness.STRONG) {
-                            //calcDmgMax *= 0.5;
+                            targetMaxDamage *= 0.5;
+                        } else if (eff == ElementalEffectiveness.IMMUNE) {
+                            targetMaxDamage = 1;
                         }
-                    } else {
-                        // Since we already know the skill has an elemental attribute, but we dont know if the monster is weak or not, lets
-                        // take the safe approach and just assume they are weak.
-                        calcDmgMax *= 1.5;
                     }
                 }
                 if (ret.skill == FPWizard.POISON_BREATH || ret.skill == FPMage.POISON_MIST || ret.skill == FPArchMage.FIRE_DEMON || ret.skill == ILArchMage.ICE_DEMON) {
@@ -814,49 +842,58 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
                 } else if (ret.skill == Hermit.SHADOW_WEB) {
                     if (monster != null) {
-                        calcDmgMax = monster.getHp() / (50 - chr.getSkillLevel(skill));
+                        targetMaxDamage = monster.getMaxHp() / Math.max(1, 50 - chr.getSkillLevel(skill));
                     }
                 } else if (ret.skill == Hermit.SHADOW_MESO) {
                     if (monster != null) {
                         monster.debuffMob(Hermit.SHADOW_MESO);
                     }
-                } else if (ret.skill == Aran.BODY_PRESSURE) {
-                    if (monster != null) {
-                        int bodyPressureDmg = (int) Math.ceil(monster.getMaxHp() * SkillFactory.getSkill(Aran.BODY_PRESSURE).getEffect(ret.skilllevel).getDamage() / 100.0);
-                        if (bodyPressureDmg > calcDmgMax) {
-                            calcDmgMax = bodyPressureDmg;
-                        }
-                    }
                 }
             }
 
+            if (monster != null && ret.skill != Marksman.SNIPE
+                    && (effect == null || effect.getFixDamage() <= 0)) {
+                if (magic && monster.isBuffed(MonsterStatus.MAGIC_IMMUNITY)
+                        || !magic && monster.isBuffed(MonsterStatus.WEAPON_IMMUNITY)) {
+                    targetMaxDamage = 1;
+                } else {
+                    targetMaxDamage = applyTargetDefense(targetMaxDamage, chr, monster, magic);
+                }
+            }
+            long targetMaxAfterDefense = targetMaxDamage;
+            double totalSkillMultiplier = skillDamageMultiplier * chargeDamageMultiplier;
+            targetMaxDamage = (long) Math.floor(targetMaxAfterDefense * totalSkillMultiplier);
+
             for (int j = 0; j < ret.numDamage; j++) {
                 int damage = p.readInt();
-                long hitDmgMax = calcDmgMax;
-                if (ret.skill == Buccaneer.BARRAGE || ret.skill == ThunderBreaker.BARRAGE) {
-                    if (j > 3) {
-                        hitDmgMax *= Math.pow(2, (j - 3));
-                    }
-                }
-                if (shadowPartner) {
-                    // For shadow partner, the second half of the hits only do 50% damage. So calc that
-                    // in for the crit effects.
-                    if (j >= ret.numDamage / 2) {
-                        hitDmgMax *= 0.5;
-                    }
+                long clampedBaseDamage = Math.max(1, Math.min(99_999, targetMaxDamage));
+                CriticalDamage critical = !magic ? criticalMultiplier(chr, monster, sharpEyes)
+                        : new CriticalDamage(false, 1.0);
+                boolean canCritThisTarget = critical.canCrit();
+                // Arrow Bomb reports its impact target and splash targets as distinct mob entries;
+                // bound each target's own critical line instead of inheriting the impact result.
+                boolean canCritThisLine = canCritThisTarget;
+                boolean shadowPartnerLine = shadowPartner && j >= ret.numDamage / 2;
+                int hitIndex = shadowPartnerLine ? j - ret.numDamage / 2 : j;
+                long criticalBaseDamage = canCritThisLine
+                        ? Math.max(1, Math.min(99_999, (long) Math.floor(targetMaxAfterDefense
+                        * (totalSkillMultiplier + critical.multiplier() - 1.0))))
+                        : clampedBaseDamage;
+                double afterModifier = skillAfterModifier(ret.skill, i, hitIndex);
+                long hitDmgMax = Math.max(0, (long) Math.floor(clampedBaseDamage * afterModifier));
+                long maxWithCrit = Math.max(0, (long) Math.floor(criticalBaseDamage * afterModifier));
+                if (shadowPartnerLine) {
+                    hitDmgMax = hitDmgMax * shadowPartnerPercent / 100;
+                    maxWithCrit = maxWithCrit * shadowPartnerPercent / 100;
                 }
 
                 if (ret.skill == Marksman.SNIPE) {
                     damage = 195000 + Randomizer.nextInt(5000);
                     hitDmgMax = 200000;
+                    maxWithCrit = 200000;
                 } else if (ret.skill == Beginner.BAMBOO_RAIN || ret.skill == Noblesse.BAMBOO_RAIN || ret.skill == Evan.BAMBOO_THRUST || ret.skill == Legend.BAMBOO_THRUST) {
                     hitDmgMax = 82569000; // 30% of Max HP of strongest Dojo boss
-                }
-
-                long maxWithCrit = hitDmgMax;
-                if (canCrit) // They can crit, so up the max.
-                {
-                    maxWithCrit *= 2;
+                    maxWithCrit = hitDmgMax;
                 }
 
                 // Warn if the damage is over 1.5x what we calculated above.
@@ -869,7 +906,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     AutobanFactory.DAMAGE_HACK.addPoint(chr.getAutobanManager(), "DMG: " + damage + " MaxDMG: " + maxWithCrit + " SID: " + ret.skill + " MobID: " + (monster != null ? monster.getId() : "null") + " Map: " + chr.getMap().getMapName() + " (" + chr.getMapId() + ")");
                 }
 
-                if (ret.skill == Marksman.SNIPE || (canCrit && damage > hitDmgMax)) {
+                if (ret.skill == Marksman.SNIPE || (canCritThisLine && damage > hitDmgMax)) {
                     // If the skill is a crit, inverse the damage to make it show up on clients.
                     damage = -Integer.MAX_VALUE + damage - 1;
                 }
@@ -896,6 +933,177 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             ret.position.setLocation(p.readShort(), p.readShort());
         }
         return ret;
+    }
+
+    private static double skillAfterModifier(int skillId, int targetIndex, int hitIndex) {
+        if (skillId == Crossbowman.IRON_ARROW) {
+            return Math.pow(0.9, targetIndex);
+        }
+        if (skillId == Marksman.PIERCING_ARROW) {
+            return Math.pow(1.2, targetIndex);
+        }
+        if (skillId == ILArchMage.CHAIN_LIGHTNING) {
+            return Math.pow(0.7, targetIndex);
+        }
+        if (skillId == Buccaneer.ENERGY_ORB) {
+            return Math.pow(2.0 / 3.0, targetIndex);
+        }
+        if ((skillId == Buccaneer.BARRAGE || skillId == ThunderBreaker.BARRAGE) && hitIndex >= 4) {
+            return Math.pow(2.0, hitIndex - 3);
+        }
+        return 1.0;
+    }
+
+    private static Element weaponChargeElement(int sourceId) {
+        if (sourceId == WhiteKnight.BW_FIRE_CHARGE || sourceId == WhiteKnight.SWORD_FIRE_CHARGE) {
+            return Element.FIRE;
+        }
+        if (sourceId == WhiteKnight.BW_ICE_CHARGE || sourceId == WhiteKnight.SWORD_ICE_CHARGE) {
+            return Element.ICE;
+        }
+        if (sourceId == WhiteKnight.BW_LIT_CHARGE || sourceId == WhiteKnight.SWORD_LIT_CHARGE
+                || sourceId == ThunderBreaker.LIGHTNING_CHARGE) {
+            return Element.LIGHTING;
+        }
+        if (sourceId == Paladin.BW_HOLY_CHARGE || sourceId == Paladin.SWORD_HOLY_CHARGE
+                || sourceId == DawnWarrior.SOUL_CHARGE) {
+            return Element.HOLY;
+        }
+        return null;
+    }
+
+    private static long applyPhysicalStanceMaxDamage(Character chr, int watk, int skillId, int stance,
+                                                      boolean ranged, long fallback) {
+        Item weapon = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+        if (weapon == null) {
+            return fallback;
+        }
+        WeaponType type = ItemInformationProvider.getInstance().getWeaponType(weapon.getItemId());
+        if (chr.getJob().isA(Job.THIEF) && type == WeaponType.DAGGER_OTHER) {
+            type = WeaponType.DAGGER_THIEVES;
+        }
+        double str = chr.getTotalStr();
+        double dex = chr.getTotalDex();
+        double luk = chr.getTotalLuk();
+        double attackFactor = watk / 100.0;
+
+        if (skillId == Hunter.POWER_KNOCKBACK || skillId == Crossbowman.POWER_KNOCKBACK) {
+            return (long) Math.ceil((dex * 3.4 + str) * attackFactor / 1.5);
+        }
+        if (skillId == 1_311_006) {
+            return (long) Math.ceil((str * 4.0 + dex) * attackFactor);
+        }
+        if (!ranged && type == WeaponType.CLAW) {
+            return (long) Math.ceil((luk + str + dex) * attackFactor / 1.5);
+        }
+
+        boolean stab = stance >= 15 && stance <= 20;
+        double weaponMultiplier = switch (type) {
+            case GENERAL1H_SWING, GENERAL1H_STAB -> stab ? 3.2 : 4.4;
+            case GENERAL2H_SWING, GENERAL2H_STAB -> stab ? 3.4 : 4.8;
+            case POLE_ARM_SWING, POLE_ARM_STAB -> stab ? 3.0 : 5.0;
+            case SPEAR_SWING, SPEAR_STAB -> stab ? 5.0 : 3.0;
+            default -> -1.0;
+        };
+        if (weaponMultiplier < 0) {
+            return fallback;
+        }
+        double mainStat = str;
+        double secondaryStat = dex;
+        if (type == WeaponType.BOW || type == WeaponType.CROSSBOW || type == WeaponType.GUN) {
+            mainStat = dex;
+            secondaryStat = str;
+        } else if (type == WeaponType.CLAW || type == WeaponType.DAGGER_THIEVES) {
+            mainStat = luk;
+            secondaryStat = dex + str;
+        }
+        return (long) Math.ceil((weaponMultiplier * mainStat + secondaryStat) * attackFactor);
+    }
+
+    private static long applyTargetDefense(long damage, Character attacker, Monster target, boolean magic) {
+        MonsterStatus flatStatus = magic ? MonsterStatus.MDEF : MonsterStatus.WDEF;
+        MonsterStatus upStatus = magic ? MonsterStatus.MAGIC_DEFENSE_UP : MonsterStatus.WEAPON_DEFENSE_UP;
+        long defense = magic ? target.getStats().getMDDamage() : target.getStats().getPDDamage();
+        MonsterStatusEffect flatEffect = target.getStati(flatStatus);
+        if (flatEffect != null) {
+            defense += flatEffect.getStati().getOrDefault(flatStatus, 0);
+        }
+        MonsterStatusEffect upEffect = target.getStati(upStatus);
+        if (upEffect != null) {
+            defense = defense * Math.max(0, upEffect.getStati().getOrDefault(upStatus, 100)) / 100;
+        }
+        defense = Math.max(0, defense);
+
+        int levelDifference = Math.max(0, target.getLevel() - attacker.getLevel());
+        double levelFactor = magic ? 1.0 : Math.max(0, 1.0 - 0.01 * levelDifference);
+        double defenseFactor = magic ? 0.5 * (1.0 + 0.01 * levelDifference) : 0.5;
+        return Math.max(0, (long) Math.floor(damage * levelFactor - defense * defenseFactor));
+    }
+
+    private record CriticalDamage(boolean canCrit, double multiplier) {}
+
+    private static CriticalDamage criticalMultiplier(Character attacker, Monster target, boolean sharpEyes) {
+        double multiplier = 1.0;
+        boolean canCrit = false;
+        int[] passiveSkills = {Archer.CRITICAL_SHOT, WindArcher.CRITICAL_SHOT, Assassin.CRITICAL_THROW,
+                NightWalker.CRITICAL_THROW, ThunderBreaker.CRITICAL_PUNCH, Aran.COMBO_CRITICAL};
+        for (int skillId : passiveSkills) {
+            Skill skill = SkillFactory.getSkill(skillId);
+            int level = attacker.getSkillLevel(skill);
+            if (level <= 0) {
+                continue;
+            }
+            StatEffect effect = skill.getEffect(level);
+            if (effect.getProp() > 0) {
+                canCrit = true;
+                multiplier = Math.max(multiplier, Math.max(100, effect.getDamage()) / 100.0);
+            }
+        }
+
+        Integer sharpEyesValue = sharpEyes ? attacker.getBuffedValue(BuffStat.SHARP_EYES) : null;
+        if (sharpEyesValue != null) {
+            int encoded = sharpEyesValue;
+            int chance = (encoded >>> 8) & 0xFF;
+            int damage = encoded & 0xFF;
+            canCrit |= chance > 0;
+            multiplier += Math.max(0, damage) / 100.0;
+        }
+
+        Skill stunMastery = SkillFactory.getSkill(Marauder.STUN_MASTERY);
+        int masteryLevel = attacker.getSkillLevel(stunMastery);
+        if (target != null && target.isBuffed(MonsterStatus.STUN) && masteryLevel > 0) {
+            StatEffect effect = stunMastery.getEffect(masteryLevel);
+            if (effect.getProp() > 0) {
+                canCrit = true;
+                multiplier += Math.max(0, effect.getDamage() / 100.0 - 1.0) + (sharpEyesValue != null ? 1.0 : 0.0);
+            }
+        }
+        return new CriticalDamage(canCrit, Math.max(1.0, multiplier));
+    }
+
+    private static long calculateHealUndeadMaxDamage(Character caster, int reportedUndeadTargets, int totalMagic) {
+        int characters = 1; // The caster always reserves one of the six shared Heal slots.
+        int partyId = caster.getPartyId();
+        if (partyId >= 0) {
+            for (Character member : caster.getMap().getCharacters()) {
+                if (member.getId() != caster.getId() && member.isAlive() && member.getPartyId() == partyId
+                        && member.getPosition().distanceSq(caster.getPosition()) <= 160_000.0) {
+                    characters++;
+                }
+            }
+        }
+        characters = Math.min(6, characters);
+        int undead = Math.min(Math.max(0, reportedUndeadTargets), Math.max(0, 6 - characters));
+        int totalTargets = Math.max(2, characters + undead);
+        double recoveryRate = caster.getMap().getRecovery() / 100.0;
+        double lowPool = ((caster.getTotalInt() * 0.1 + caster.getTotalLuk()) / 1000.0 + 2.5)
+                * totalMagic * recoveryRate;
+        double highPool = ((caster.getTotalInt() * 1.2 + caster.getTotalLuk()) / 1000.0 + 2.5)
+                * totalMagic * recoveryRate;
+        double factor = (1.0 + 0.5 * (totalTargets - 1)) / totalTargets / 1.5;
+        long minimumEndpoint = Math.max(0, (long) Math.ceil(lowPool * factor));
+        long maximumEndpoint = Math.max(minimumEndpoint, (long) Math.ceil(highPool * factor));
+        return maximumEndpoint;
     }
 
     private AttackInfo parseMesoExplosion(InPacket p, AttackInfo attackInfo) {

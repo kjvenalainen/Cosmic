@@ -26,11 +26,21 @@ import net.PacketHandler;
 import net.packet.InPacket;
 import tools.PacketCreator;
 
+import java.nio.charset.StandardCharsets;
+
 public class CustomPacketHandler implements PacketHandler {
     @Override
     public void handlePacket(InPacket p, Client c) {
-        if (p.available() > 0 && c.getGMLevel() == 4) {//w/e
-            c.sendPacket(PacketCreator.customPacket(p.readBytes(p.available())));
+        if (p.available() <= 0) {
+            return;
+        }
+        byte[] payload = p.readBytes(p.available());
+        if (c.getPlayer() != null && "COSMIC:DAMAGE:POST_REDUCTION:1".equals(new String(payload, StandardCharsets.US_ASCII))) {
+            c.enablePostReductionDamageCapability();
+            return;
+        }
+        if (c.getGMLevel() == 4) {//w/e
+            c.sendPacket(PacketCreator.customPacket(payload));
         }
     }
 

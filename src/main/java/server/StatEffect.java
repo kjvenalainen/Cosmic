@@ -1274,6 +1274,10 @@ public class StatEffect {
     }
 
     private void applyBuffEffect(Character applyfrom, Character applyto, boolean primary) {
+        if (isWkCharge()) {
+            // Weapon charges replace the previous elemental source on the client.
+            applyto.cancelBuffStats(BuffStat.WK_CHARGE);
+        }
         if (!isMonsterRiding() && !isCouponBuff() && !isMysticDoor() && !isHyperBody() && !isCombo()) {     // last mystic door already dispelled if it has been used before.
             applyto.cancelEffect(this, true, -1);
         }
@@ -1876,6 +1880,10 @@ public class StatEffect {
 
     public short getMatk() {
         return matk;
+    }
+
+    public double getProp() {
+        return prop;
     }
 
     public short getWatk() {

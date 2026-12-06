@@ -36,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import server.ItemInformationProvider;
 import server.StatEffect;
+import server.life.ElementalEffectiveness;
 import server.life.Monster;
 import server.life.MonsterInformationProvider;
 import server.maps.Summon;
@@ -90,20 +91,49 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
         }
 
         boolean magic = summonEffect.getWatk() == 0;
-        int maxDmg = calcMaxDamage(summonEffect, player, magic);    // thanks Darter (YungMoozi) for reporting unchecked max dmg
+        boolean statBasedSummon = isStatBasedSummon(summon.getSkill());
+        int maxDmg = calcMaxDamage(summonEffect, player, magic, statBasedSummon);    // thanks Darter (YungMoozi) for reporting unchecked max dmg
+        int minDmg = statBasedSummon ? calcMinStatSummonDamage(summonEffect, player) : 0;
         for (SummonAttackTarget target : targets) {
             int damage = target.damage();
             Monster mob = player.getMap().getMonsterByOid(target.monsterOid());
-            if (mob == null) {
+            if (mob == null || !mob.isAlive()) {
                 continue;
             }
 
-            if (damage > maxDmg) {
+            int targetMaxDamage = maxDmg;
+            int targetMinDamage = minDmg;
+            ElementalEffectiveness effectiveness = mob.getElementalEffectiveness(summonSkill.getElement());
+            if (effectiveness == ElementalEffectiveness.IMMUNE) {
+                targetMaxDamage = 1;
+                targetMinDamage = 1;
+            } else if (effectiveness == ElementalEffectiveness.WEAK) {
+                targetMaxDamage = (int) Math.ceil(targetMaxDamage * 1.5);
+                targetMinDamage = (int) Math.floor(targetMinDamage * 1.5);
+            } else if (effectiveness == ElementalEffectiveness.STRONG) {
+                targetMaxDamage = (int) Math.ceil(targetMaxDamage * 0.5);
+                targetMinDamage = (int) Math.floor(targetMinDamage * 0.5);
+            }
+
+            if (damage > 0 && (magic ? mob.isBuffed(client.status.MonsterStatus.MAGIC_IMMUNITY)
+                    : mob.isBuffed(client.status.MonsterStatus.WEAPON_IMMUNITY))) {
+                damage = 1;
+                targetMaxDamage = 1;
+                targetMinDamage = 1;
+            }
+
+            if (statBasedSummon && damage > 0 && damage < targetMinDamage
+                    && !mob.isBuffed(client.status.MonsterStatus.WEAPON_IMMUNITY)
+                    && effectiveness != ElementalEffectiveness.IMMUNE) {
+                damage = targetMinDamage;
+            }
+
+            if (damage > targetMaxDamage) {
                 AutobanFactory.DAMAGE_HACK.alert(c.getPlayer(), "Possible packet editing summon damage exploit.");
                 final String mobName = MonsterInformationProvider.getInstance().getMobNameFromId(mob.getId());
                 log.info("Possible exploit - chr {} used a summon of skillId {} to attack {} with damage {} (max: {})",
-                        c.getPlayer().getName(), summon.getSkill(), mobName, damage, maxDmg);
-                damage = maxDmg;
+                        c.getPlayer().getName(), summon.getSkill(), mobName, damage, targetMaxDamage);
+                damage = targetMaxDamage;
             }
 
             if (damage > 0 && summonEffect.getMonsterStati().size() > 0) {
@@ -120,7 +150,22 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
         }
     }
 
-    private static int calcMaxDamage(StatEffect summonEffect, Character player, boolean magic) {
+    private static boolean isStatBasedSummon(int skillId) {
+        return skillId == 3121006 || skillId == 3221005 || skillId == 5211001 || skillId == 5211002;
+    }
+
+    private static int calcMinStatSummonDamage(StatEffect summonEffect, Character player) {
+        double attackRate = summonEffect.getWatk();
+        double minDamage = (player.getTotalDex() * 2.5 * 0.7 + player.getTotalStr()) * attackRate / 100.0;
+        return (int) Math.floor(Math.max(0, minDamage));
+    }
+
+    private static int calcMaxDamage(StatEffect summonEffect, Character player, boolean magic, boolean statBasedSummon) {
+        if (statBasedSummon) {
+            double attackRate = summonEffect.getWatk();
+            double maxDamage = (player.getTotalDex() * 2.5 + player.getTotalStr()) * attackRate / 100.0;
+            return (int) Math.ceil(Math.max(0, maxDamage));
+        }
         double maxDamage;
 
         if (magic) {

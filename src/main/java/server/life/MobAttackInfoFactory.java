@@ -64,12 +64,19 @@ public class MobAttackInfoFactory {
                     int disease = DataTool.getInt("disease", attackData, 0);
                     int level = DataTool.getInt("level", attackData, 0);
                     int mpCon = DataTool.getInt("conMP", attackData, 0);
+                    boolean magic = DataTool.getInt("magic", attackData, 0) != 0;
+                    int attackDamage = DataTool.getInt(magic ? "MADamage" : "PADamage", attackData,
+                            DataTool.getInt(magic ? "MADamge" : "PADamge", attackData, -1));
                     ret = new MobAttackInfo(mob.getId(), attack);
                     ret.setDeadlyAttack(deadlyAttack != null);
                     ret.setMpBurn(mpBurn);
                     ret.setDiseaseSkill(disease);
                     ret.setDiseaseLevel(level);
                     ret.setMpCon(mpCon);
+                    ret.setMagic(magic);
+                    if (attackDamage >= 0) {
+                        ret.setDamage(attackDamage);
+                    }
                 }
                 mobAttacks.put(mob.getId() + "" + attack, ret);
             }

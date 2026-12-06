@@ -95,6 +95,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -114,6 +116,10 @@ public class Client extends ChannelInboundHandlerAdapter {
     private Hwid hwid;
     private String remoteAddress;
     private volatile boolean inTransition;
+    private volatile boolean postReductionDamageCapability;
+    private record GuardianContact(int clientTimestamp, long receivedAtNanos) {}
+    private final ConcurrentMap<Long, GuardianContact> guardianContactTimes = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Long, Long> touchMonsterContactTimes = new ConcurrentHashMap<>();
 
     private io.netty.channel.Channel ioChannel;
     private Character player;
@@ -315,6 +321,46 @@ public class Client extends ChannelInboundHandlerAdapter {
 
     public void setPlayer(Character player) {
         this.player = player;
+    }
+
+    /** True only after the client explicitly opts into post-reduction TAKE_DAMAGE. */
+    public boolean supportsPostReductionDamage() {
+        return postReductionDamageCapability;
+    }
+
+    public void enablePostReductionDamageCapability() {
+        postReductionDamageCapability = true;
+    }
+
+    public boolean acceptGuardianContact(int mapId, int monsterObjectId, int clientTimestamp, long nowNanos) {
+        long key = (((long) mapId) << 32) | (monsterObjectId & 0xFFFF_FFFFL);
+        final boolean[] accepted = {false};
+        guardianContactTimes.compute(key, (ignored, previous) -> {
+            accepted[0] = previous == null
+                    || (nowNanos - previous.receivedAtNanos() >= java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(500)
+                    && clientTimestamp - previous.clientTimestamp() > 0);
+            return accepted[0] ? new GuardianContact(clientTimestamp, nowNanos) : previous;
+        });
+        if (guardianContactTimes.size() > 128) {
+            long cutoff = nowNanos - java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+            guardianContactTimes.entrySet().removeIf(entry -> entry.getValue().receivedAtNanos() < cutoff);
+        }
+        return accepted[0];
+    }
+
+    public boolean acceptTouchMonsterContact(int mapId, int monsterObjectId, long nowNanos) {
+        long key = (((long) mapId) << 32) | (monsterObjectId & 0xFFFF_FFFFL);
+        final boolean[] accepted = {false};
+        touchMonsterContactTimes.compute(key, (ignored, previous) -> {
+            accepted[0] = previous == null
+                    || nowNanos - previous >= java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(500);
+            return accepted[0] ? nowNanos : previous;
+        });
+        if (touchMonsterContactTimes.size() > 128) {
+            long cutoff = nowNanos - java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+            touchMonsterContactTimes.entrySet().removeIf(entry -> entry.getValue() < cutoff);
+        }
+        return accepted[0];
     }
 
     public AbstractPlayerInteraction getAbstractPlayerInteraction() {

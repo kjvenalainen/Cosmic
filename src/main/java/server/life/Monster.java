@@ -36,9 +36,12 @@ import constants.id.MobId;
 import constants.skills.Crusader;
 import constants.skills.FPMage;
 import constants.skills.Hermit;
+import constants.skills.Hero;
 import constants.skills.ILMage;
 import constants.skills.NightLord;
 import constants.skills.NightWalker;
+import constants.skills.Outlaw;
+import constants.skills.Paladin;
 import constants.skills.Priest;
 import constants.skills.Shadower;
 import constants.skills.WhiteKnight;
@@ -1138,17 +1141,26 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public boolean applyStatus(Character from, final MonsterStatusEffect status, boolean poison, long duration, boolean venom) {
-        switch (getMonsterEffectiveness(status.getSkill().getElement())) {
-            case IMMUNE:
-            case STRONG:
-            case NEUTRAL:
-                return false;
-            case NORMAL:
-            case WEAK:
-                break;
-            default: {
-                log.warn("Unknown elemental effectiveness: {}", getMonsterEffectiveness(status.getSkill().getElement()));
-                return false;
+        return applyStatus(from, status, poison, duration, venom, 0, 0);
+    }
+
+    public boolean applyStatus(Character from, final MonsterStatusEffect status, boolean poison, long duration,
+                               boolean venom, int initialDamage, int elementalBoostPercent) {
+        int statusSkillId = status.getSkill().getId();
+        boolean guardianStun = statusSkillId == Hero.GUARDIAN || statusSkillId == Paladin.GUARDIAN;
+        if (!guardianStun) {
+            switch (getMonsterEffectiveness(status.getSkill().getElement())) {
+                case IMMUNE:
+                case STRONG:
+                case NEUTRAL:
+                    return false;
+                case NORMAL:
+                case WEAK:
+                    break;
+                default: {
+                    log.warn("Unknown elemental effectiveness: {}", getMonsterEffectiveness(status.getSkill().getElement()));
+                    return false;
+                }
             }
         }
 
@@ -1186,7 +1198,7 @@ public class Monster extends AbstractLoadedLife {
             statiLock.lock();
             try {
                 for (MonsterStatus stat : statis.keySet()) {
-                    final MonsterStatusEffect oldEffect = stati.get(stat);
+                    final MonsterStatusEffect oldEffect = this.stati.get(stat);
                     if (oldEffect != null) {
                         oldEffect.removeActiveStatus(stat);
                         if (oldEffect.getStati().isEmpty()) {
@@ -1232,25 +1244,25 @@ public class Monster extends AbstractLoadedLife {
             overtimeDelay = 1000;
         } else if (venom) {
             if (from.getJob() == Job.NIGHTLORD || from.getJob() == Job.SHADOWER || from.getJob().isA(Job.NIGHTWALKER3)) {
-                int poisonLevel, matk, jobid = from.getJob().getId();
+                int poisonLevel, jobid = from.getJob().getId();
                 int skillid = (jobid == 412 ? NightLord.VENOMOUS_STAR : (jobid == 422 ? Shadower.VENOMOUS_STAB : NightWalker.VENOM));
                 poisonLevel = from.getSkillLevel(SkillFactory.getSkill(skillid));
                 if (poisonLevel <= 0) {
                     return false;
                 }
-                matk = SkillFactory.getSkill(skillid).getEffect(poisonLevel).getMatk();
-                int luk = from.getLuk();
-                int maxDmg = (int) Math.ceil(Math.min(Short.MAX_VALUE, 0.2 * luk * matk));
-                int minDmg = (int) Math.ceil(Math.min(Short.MAX_VALUE, 0.1 * luk * matk));
-                int gap = maxDmg - minDmg;
-                if (gap == 0) {
-                    gap = 1;
+                double basicAttack = Math.max(1.0, from.getTotalWatk() / 100.0);
+                double statPower = (from.getTotalStr() + from.getTotalLuk()) * 8.0 + from.getTotalDex() * 2.0;
+                long minPerStack = (long) Math.floor(statPower / 100.0 * basicAttack);
+                statPower = (from.getTotalStr() + from.getTotalLuk()) * 18.5 + from.getTotalDex() * 2.0;
+                long maxPerStack = (long) Math.floor(statPower / 100.0 * basicAttack);
+                int stackCount = Math.max(1, getVenomMulti());
+                long rolledDamage = 0;
+                for (int stack = 0; stack < stackCount && rolledDamage < Short.MAX_VALUE; stack++) {
+                    int stackDamage = minPerStack >= maxPerStack ? (int) Math.max(0, minPerStack)
+                            : (int) minPerStack + Randomizer.nextInt((int) (maxPerStack - minPerStack + 1));
+                    rolledDamage += Math.max(0, stackDamage);
                 }
-                int poisonDamage = 0;
-                for (int i = 0; i < getVenomMulti(); i++) {
-                    poisonDamage += (Randomizer.nextInt(gap) + minDmg);
-                }
-                poisonDamage = Math.min(Short.MAX_VALUE, poisonDamage);
+                int poisonDamage = (int) Math.min(Short.MAX_VALUE, rolledDamage);
                 status.setValue(MonsterStatus.VENOMOUS_WEAPON, poisonDamage);
                 status.setValue(MonsterStatus.POISON, poisonDamage);
                 animationTime = broadcastStatusEffect(status);
@@ -1269,10 +1281,26 @@ public class Monster extends AbstractLoadedLife {
             overtimeAction = new DamageTask(webDamage, from, status, 1);
             overtimeDelay = 3500;
             */
-        } else if (status.getSkill().getId() == 4121004 || status.getSkill().getId() == 4221004) { // Ninja Ambush
+        } else if (status.getSkill().getId() == Hermit.SHADOW_WEB || status.getSkill().getId() == NightWalker.SHADOW_WEB) {
+            int level = from.getSkillLevel(status.getSkill());
+            int webDamage = (int) Math.ceil(getMaxHp() / Math.max(1.0, 50.0 - level));
+            status.setValue(MonsterStatus.SHADOW_WEB, webDamage);
+            animationTime = broadcastStatusEffect(status);
+            overtimeAction = new DamageTask(webDamage, from, status, 1);
+            overtimeDelay = 3000;
+        } else if (status.getSkill().getId() == Outlaw.FLAME_THROWER) {
+            int tickDamage = (int) Math.floor(Math.max(0, initialDamage) * (5.0 + Math.max(0, elementalBoostPercent)) / 100.0);
+            if (tickDamage <= 0) {
+                return false;
+            }
+            status.setValue(MonsterStatus.POISON, tickDamage);
+            animationTime = broadcastStatusEffect(status);
+            overtimeAction = new DamageTask(tickDamage, from, status, 0);
+            overtimeDelay = 1000;
+        } else if (status.getSkill().getId() == NightLord.NINJA_AMBUSH || status.getSkill().getId() == Shadower.NINJA_AMBUSH) { // Ninja Ambush
             final Skill skill = SkillFactory.getSkill(status.getSkill().getId());
             final byte level = from.getSkillLevel(skill);
-            final int damage = (int) ((from.getStr() + from.getLuk()) * ((3.7 * skill.getEffect(level).getDamage()) / 100));
+            final int damage = (int) Math.floor(2.0 * (from.getTotalStr() + from.getTotalLuk()) * skill.getEffect(level).getDamage() / 100.0);
 
             status.setValue(MonsterStatus.NINJA_AMBUSH, damage);
             animationTime = broadcastStatusEffect(status);
@@ -1655,9 +1683,8 @@ public class Monster extends AbstractLoadedLife {
                 if (type == 1) {
                     map.broadcastMessage(PacketCreator.damageMonster(getObjectId(), damage), getPosition());
                 } else if (type == 2) {
-                    if (damage < dealDamage) {    // ninja ambush (type 2) is already displaying DOT to the caster
-                        map.broadcastMessage(PacketCreator.damageMonster(getObjectId(), damage), getPosition());
-                    }
+                    // The client shows the Ambush tick, while this task owns the HP change.
+                    map.broadcastMessage(PacketCreator.damageMonster(getObjectId(), damage), getPosition());
                 }
             }
         }
