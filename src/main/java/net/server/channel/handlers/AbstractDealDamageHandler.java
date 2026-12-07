@@ -121,6 +121,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
     private static final int EXPLODED_MESO_SPREAD_DELAY = 100;
     private static final int EXPLODED_MESO_MAX_DELAY = 1000;
+    static final int HIGH_DAMAGE_CAP = 999_999;
 
     public static class AttackInfo {
 
@@ -181,6 +182,26 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 attackEffect = attack.getAttackEffect(player, theSkill); //returns back the player's attack effect so we are gucci
                 if (attackEffect == null) {
                     player.sendPacket(PacketCreator.enableActions());
+                    return;
+                }
+
+                if (attack.skill == Ranger.MORTAL_BLOW || attack.skill == Sniper.MORTAL_BLOW) {
+                    if (player.isAlive() && attack.ranged && !attack.magic && attack.numAttacked == 1
+                            && attack.numDamage == 1 && attack.targets.size() == 1
+                            && ((attack.skill == Ranger.MORTAL_BLOW && (job == 311 || job == 312))
+                            || (attack.skill == Sniper.MORTAL_BLOW && (job == 321 || job == 322)))) {
+                        Map.Entry<Integer, AttackTarget> target = attack.targets.entrySet().iterator().next();
+                        Monster monster = map.getMonsterByOid(target.getKey());
+                        List<Integer> damageLines = target.getValue().damageLines();
+                        if (damageLines.size() == 1 && monster != null && mortalBlowEligible(monster.isBoss(), monster.getHp(),
+                                monster.getMaxHp(), attackEffect.getX())) {
+                            int damage = damageLines.get(0);
+                            if (damage < 0) {
+                                damage &= Integer.MAX_VALUE;
+                            }
+                            map.damageMonster(player, monster, damage, target.getValue().delay());
+                        }
+                    }
                     return;
                 }
 
@@ -292,9 +313,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     }
 
                     for (Integer eachd : onedList) {
-                        if (eachd < 0) {
-                            eachd += Integer.MAX_VALUE;
-                        }
+                        eachd = attackDamageValue(attack.skill, eachd);
                         totDamageToOneMonster += eachd;
                     }
                     totDamage += totDamageToOneMonster;
@@ -439,25 +458,6 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 }
                             }
                         }
-                    } else if (job >= 311 && job <= 322) {
-                        if (!monster.isBoss()) {
-                            Skill mortalBlow;
-                            if (job == 311 || job == 312) {
-                                mortalBlow = SkillFactory.getSkill(Ranger.MORTAL_BLOW);
-                            } else {
-                                mortalBlow = SkillFactory.getSkill(Sniper.MORTAL_BLOW);
-                            }
-
-                            int skillLevel = player.getSkillLevel(mortalBlow);
-                            if (skillLevel > 0) {
-                                StatEffect mortal = mortalBlow.getEffect(skillLevel);
-                                if (monster.getHp() <= (monster.getStats().getHp() * mortal.getX()) / 100) {
-                                    if (Randomizer.rand(1, 100) <= mortal.getY()) {
-                                        map.damageMonster(player, monster, Integer.MAX_VALUE, target.getValue().delay());  // thanks Conrad for noticing reduced EXP gain from skill kill
-                                    }
-                                }
-                            }
-                        }
                     }
                     if (attack.skill != 0) {
                         if (attackEffect.getFixDamage() != -1) {
@@ -548,6 +548,23 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    static boolean mortalBlowEligible(boolean boss, int hp, int maxHp, int threshold) {
+        return !boss && hp > 0 && maxHp > 0 && threshold > 0
+                && (long) hp * 100 <= (long) maxHp * threshold;
+    }
+
+    static int attackDamageValue(int skillId, int damage) {
+        if (damage >= 0) {
+            return damage;
+        }
+        return skillId == Marksman.SNIPE ? damage & Integer.MAX_VALUE : damage + Integer.MAX_VALUE;
+    }
+
+    static long damageCheckMaximum(int skillId, long normalMaximum) {
+        return skillId == Ranger.MORTAL_BLOW || skillId == Sniper.MORTAL_BLOW
+                ? HIGH_DAMAGE_CAP : normalMaximum;
     }
 
     private static void damageMonsterWithSkill(final Character attacker, final MapleMap map, final Monster monster,
@@ -902,13 +919,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 }
 
                 if (ret.skill == Marksman.SNIPE) {
-                    damage = 195000 + Randomizer.nextInt(5000);
-                    hitDmgMax = 200000;
-                    maxWithCrit = 200000;
+                    hitDmgMax = HIGH_DAMAGE_CAP;
+                    maxWithCrit = HIGH_DAMAGE_CAP;
                 } else if (ret.skill == Beginner.BAMBOO_RAIN || ret.skill == Noblesse.BAMBOO_RAIN || ret.skill == Evan.BAMBOO_THRUST || ret.skill == Legend.BAMBOO_THRUST) {
                     hitDmgMax = 82569000; // 30% of Max HP of strongest Dojo boss
                     maxWithCrit = hitDmgMax;
                 }
+                hitDmgMax = damageCheckMaximum(ret.skill, hitDmgMax);
+                maxWithCrit = damageCheckMaximum(ret.skill, maxWithCrit);
 
                 // Warn if the damage is over 1.5x what we calculated above.
                 if (damage > maxWithCrit * 1.5) {
@@ -920,7 +938,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                     AutobanFactory.DAMAGE_HACK.addPoint(chr.getAutobanManager(), "DMG: " + damage + " MaxDMG: " + maxWithCrit + " SID: " + ret.skill + " MobID: " + (monster != null ? monster.getId() : "null") + " Map: " + chr.getMap().getMapName() + " (" + chr.getMapId() + ")");
                 }
 
-                if (ret.skill == Marksman.SNIPE || (canCritThisLine && damage > hitDmgMax)) {
+                if ((ret.skill == Marksman.SNIPE && damage > 0) || (canCritThisLine && damage > hitDmgMax)) {
                     // If the skill is a crit, inverse the damage to make it show up on clients.
                     damage = -Integer.MAX_VALUE + damage - 1;
                 }
