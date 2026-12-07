@@ -4947,7 +4947,9 @@ public class Character extends AbstractCharacterObject {
     }
 
     public boolean hasNoviceExpRate() {
-        return YamlConfig.config.server.USE_ENFORCE_NOVICE_EXPRATE && isBeginnerJob() && level < 11;
+        Job currentJob = getJob();
+        return currentJob == Job.BEGINNER || currentJob == Job.NOBLESSE
+                || currentJob == Job.LEGEND || currentJob == Job.EVAN;
     }
 
     public int getExpRate() {

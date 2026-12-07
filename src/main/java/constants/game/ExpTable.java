@@ -31,19 +31,35 @@ public final class ExpTable {
         return level > 200 ? 2000000000 : exp[level];
     }
 
-    public static double getSourceExpMultiplier(int playerLevel, int sourceLevel) {
-        int level = Math.min(playerLevel, sourceLevel);
-        if (level < 10) {
-            return 3.0;
-        }
+    // Typical base EXP of ordinary, non-boss WZ monsters in five-level bands.
+    // The last point extrapolates the level 121-131 trend: ordinary monsters
+    // are sparse above level 131. Linear interpolation avoids rate jumps.
+    private static final int[][] TYPICAL_MONSTER_EXP = {
+            {1, 4}, {6, 10}, {11, 19}, {16, 26}, {21, 36}, {26, 46},
+            {31, 62}, {36, 80}, {41, 99}, {46, 115}, {51, 149},
+            {56, 185}, {61, 240}, {66, 265}, {71, 295}, {76, 350},
+            {81, 850}, {86, 1560}, {91, 2064}, {96, 2500}, {101, 3050},
+            {106, 3800}, {111, 4500}, {116, 4960}, {121, 5750},
+            {126, 6410}, {131, 7060}, {200, 16099}
+    };
+    private static final int TARGET_MONSTERS_PER_LEVEL = 600;
 
-        // Keep level 10 at 3x and make level 50 twice as hard as the old 72x curve.
-        // Interpolating adjusted EXP also extends that linear growth beyond level 50.
-        double levelTenAdjustedExp = getExpNeededForLevel(10) / 3.0;
-        double levelFiftyAdjustedExp = getExpNeededForLevel(50) / 36.0;
-        double adjustedExp = levelTenAdjustedExp
-                + (level - 10) * (levelFiftyAdjustedExp - levelTenAdjustedExp) / 40.0;
-        return getExpNeededForLevel(level) / adjustedExp;
+    public static double getSourceExpMultiplier(int playerLevel, int sourceLevel) {
+        int level = Math.max(1, Math.min(200, Math.min(playerLevel, sourceLevel)));
+        double typicalExp = typicalMonsterExp(level);
+        return getExpNeededForLevel(level) / (TARGET_MONSTERS_PER_LEVEL * typicalExp);
+    }
+
+    private static double typicalMonsterExp(int level) {
+        for (int i = 1; i < TYPICAL_MONSTER_EXP.length; i++) {
+            int[] upper = TYPICAL_MONSTER_EXP[i];
+            if (level <= upper[0]) {
+                int[] lower = TYPICAL_MONSTER_EXP[i - 1];
+                return lower[1] + (upper[1] - lower[1]) * (level - lower[0])
+                        / (double) (upper[0] - lower[0]);
+            }
+        }
+        throw new IllegalArgumentException("Unsupported level: " + level);
     }
 
     public static int getTamenessNeededForLevel(int level) {

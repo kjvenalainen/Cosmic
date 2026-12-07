@@ -726,7 +726,8 @@ public class Monster extends AbstractLoadedLife {
             exp = Integer.MIN_VALUE;
         }
 
-        return (int) Math.round(exp);    // operations on float point are not point-precise... thanks IxianMace for noticing -1 EXP gains
+        // Whole EXP cannot represent a fraction; keep positive rewards meaningful.
+        return exp > 0 ? Math.max(1, (int) Math.round(exp)) : (int) Math.round(exp);
     }
 
     private void giveExpToCharacter(Character attacker, Float personalExp, Float partyExp, boolean white, boolean hasPartySharers) {

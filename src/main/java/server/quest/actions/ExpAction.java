@@ -58,6 +58,7 @@ public class ExpAction extends AbstractQuestAction {
         long scaledGain = (long) gain * rate;
         // Clamp before the final multiplication to avoid overflowing the EXP award.
         double award = (double) scaledGain * multiplier;
-        chr.gainExp((int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, award)), true, true);
+        int roundedAward = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, award));
+        chr.gainExp(award > 0 ? Math.max(1, roundedAward) : roundedAward, true, true);
     }
 }

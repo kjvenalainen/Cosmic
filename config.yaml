@@ -8,7 +8,7 @@ worlds:
     event_message: Scania!
     why_am_i_recommended: Welcome to Scania!
     channels: 3
-    exp_rate: 1
+    exp_rate: 3
     meso_rate: 5
     drop_rate: 3
     boss_drop_rate: 25                      #NOTE: Boss drop rate OVERRIDES common drop rate, for bosses-only.
@@ -249,7 +249,7 @@ server:
     USE_SERVER_AUTOASSIGNER: false       #HeavenMS-builtin autoassigner, uses algorithm based on distributing AP accordingly with required secondary stat on equipments.
     USE_REFRESH_RANK_MOVE: true
     USE_ENFORCE_ADMIN_ACCOUNT: false    #Forces accounts having GM characters to be treated as a "GM account" by the client (localhost). Some of the GM account perks is the ability to FLY, but unable to TRADE.
-    USE_ENFORCE_NOVICE_EXPRATE: false    #Hardsets experience rate 1x for beginners level 10 or under. Ideal for roaming on novice areas without caring too much about losing some stats.
+    USE_ENFORCE_NOVICE_EXPRATE: false    #Legacy setting; beginner jobs always receive original 1x EXP without source-level scaling.
     USE_ENFORCE_HPMP_SWAP: false        #Forces players to reuse stats (via AP Resetting) located on HP/MP pool only inside the HP/MP stats.
     USE_ENFORCE_MOB_LEVEL_RANGE: true   #Players N levels below the killed mob will gain no experience from defeating it.
     USE_ENFORCE_JOB_LEVEL_RANGE: false  #Caps the player level on the minimum required to advance their current jobs.
@@ -374,7 +374,7 @@ server:
 
     #Quest Configuration
     USE_QUEST_RATE: false           #Exp/Meso gained by quests uses fixed server exp/meso rate times quest rate as multiplier, instead of player rates.
-    USE_SOURCE_LEVEL_EXP_SCALING: true #Scale monster and quest EXP by the lower of player and source level (quest minimum level, or 1 if unspecified).
+    USE_SOURCE_LEVEL_EXP_SCALING: true #Scale monster and quest EXP using the lower of player and source level (quest minimum level, or 1 if unspecified); the curve targets ~600 kills before rates.
 
     #Quest Points Configuration
     QUEST_POINT_REPEATABLE_INTERVAL: 25  #Minimum interval between repeatable quest completions for quest points to be awarded.
