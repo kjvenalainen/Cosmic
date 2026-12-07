@@ -158,6 +158,17 @@ worlds:
 
 
 server:
+    # Custom White Knight status rules, not v83 WZ data. Chance is per target
+    # per damaging physical attack. Fire uses the legacy poison status for a
+    # nonlethal 1-second burn tick (% of the triggering target's damage).
+    # Ice uses FREEZE; thunder uses STUN. Set chance to 0 to disable an effect.
+    WK_FIRE_STATUS_CHANCE: 30
+    WK_FIRE_STATUS_DURATION_MS: 4000
+    WK_FIRE_TICK_PERCENT: 5
+    WK_ICE_STATUS_CHANCE: 30
+    WK_ICE_STATUS_DURATION_MS: 2000
+    WK_THUNDER_STATUS_CHANCE: 30
+    WK_THUNDER_STATUS_DURATION_MS: 2000
     #Database Configuration
     DB_URL_FORMAT: "jdbc:mysql://%s:3306/cosmic" # If the docker ENV for DB_HOST is anything but "db", this string format should be changed from 3306 to 3307 (or whichever port it was changed to in docker) 
     DB_HOST: "localhost" 

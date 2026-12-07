@@ -25,6 +25,8 @@ import client.Character;
 import client.Client;
 import client.Skill;
 import client.SkillFactory;
+import client.inventory.InventoryType;
+import client.inventory.Item;
 import config.YamlConfig;
 import constants.skills.Brawler;
 import constants.skills.Corsair;
@@ -37,6 +39,7 @@ import net.AbstractPacketHandler;
 import net.packet.InPacket;
 import net.server.Server;
 import server.StatEffect;
+import server.WeaponCharge;
 import server.life.Monster;
 import tools.PacketCreator;
 
@@ -77,6 +80,14 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
         }
         if (skillLevel == 0 || skillLevel != __skillLevel) {
             return;
+        }
+
+        if (WeaponCharge.isWhiteKnightCharge(skillid)) {
+            Item weapon = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
+            if (weapon == null || !WeaponCharge.supportsWeapon(skillid, weapon.getItemId())) {
+                c.sendPacket(PacketCreator.enableActions());
+                return;
+            }
         }
 
         StatEffect effect = skill.getEffect(skillLevel);

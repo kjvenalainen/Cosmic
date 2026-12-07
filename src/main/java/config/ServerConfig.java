@@ -5,6 +5,15 @@ import java.util.Map;
 
 public class ServerConfig {
 
+    // Custom White Knight charge status rules; these values are not supplied by v83 WZ.
+    public int WK_FIRE_STATUS_CHANCE = 30;
+    public int WK_FIRE_STATUS_DURATION_MS = 4000;
+    public int WK_FIRE_TICK_PERCENT = 5;
+    public int WK_ICE_STATUS_CHANCE = 30;
+    public int WK_ICE_STATUS_DURATION_MS = 2000;
+    public int WK_THUNDER_STATUS_CHANCE = 30;
+    public int WK_THUNDER_STATUS_DURATION_MS = 2000;
+
     //Database Configuration
     public String DB_URL_FORMAT;
     public String DB_HOST;

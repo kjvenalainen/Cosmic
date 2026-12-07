@@ -67,7 +67,9 @@ class MobSkillFactoryTest {
 
     @Test
     void shouldThrowExceptionOnNonExisting() {
-        assertThrows(IllegalArgumentException.class, () -> MobSkillFactory.getMobSkillOrThrow(MobSkillType.DEFENSE_UP, 1));
+        // The shared WZ provider may already have been initialized by another test.
+        // This level is absent from both the fixture and the shipped data.
+        assertThrows(IllegalArgumentException.class, () -> MobSkillFactory.getMobSkillOrThrow(MobSkillType.DEFENSE_UP, 99999));
     }
 
 }

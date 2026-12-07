@@ -37,10 +37,14 @@ import constants.skills.Hero;
 import constants.skills.NightWalker;
 import constants.skills.Rogue;
 import constants.skills.WindArcher;
+import constants.skills.WhiteKnight;
+import constants.skills.Paladin;
 import net.packet.InPacket;
 import server.StatEffect;
+import server.WeaponCharge;
 import tools.PacketCreator;
 import tools.Pair;
+import tools.Randomizer;
 
 import java.util.Collections;
 import java.util.Iterator;
@@ -61,6 +65,10 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
         chr.getAutobanManager().spam(8);*/
 
         AttackInfo attack = parseDamage(p, chr, false, false);
+        if (attack.skill == WhiteKnight.CHARGE_BLOW && attack.weaponChargeEffect == null) {
+            c.sendPacket(PacketCreator.enableActions());
+            return;
+        }
         if (chr.getBuffEffect(BuffStat.MORPH) != null) {
             if (chr.getBuffEffect(BuffStat.MORPH).isMorphWithoutAttack()) {
                 // How are they attacking when the client won't let them?
@@ -152,16 +160,6 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
 
             chr.safeAddHP(-1 * totDamageToOneMonster * attack.getAttackEffect(chr, null).getX() / 100);
         }
-        if (attack.numAttacked > 0 && attack.skill == 1211002) {
-            boolean advcharge_prob = false;
-            int advcharge_level = chr.getSkillLevel(SkillFactory.getSkill(1220010));
-            if (advcharge_level > 0) {
-                advcharge_prob = SkillFactory.getSkill(1220010).getEffect(advcharge_level).makeChanceResult();
-            }
-            if (!advcharge_prob) {
-                chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
-            }
-        }
         int attackCount = 1;
         if (attack.skill != 0) {
             attackCount = attack.getAttackEffect(chr, null).getAttackCount();
@@ -198,5 +196,13 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
         }
 
         applyAttack(attack, chr, attackCount);
+        if (attack.skill == WhiteKnight.CHARGE_BLOW && chr.getBuffEffect(BuffStat.WK_CHARGE) == attack.weaponChargeEffect
+                && java.util.Objects.equals(attack.weaponChargeStart, chr.getBuffedStarttime(BuffStat.WK_CHARGE))) {
+            int level = chr.getSkillLevel(Paladin.ADVANCED_CHARGE);
+            int chance = level > 0 ? SkillFactory.getSkill(Paladin.ADVANCED_CHARGE).getEffect(level).getX() : 0;
+            if (!WeaponCharge.retainsCharge(chance, Randomizer.nextInt(100))) {
+                chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
+            }
+        }
     }
 }

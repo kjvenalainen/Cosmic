@@ -1288,6 +1288,15 @@ public class Monster extends AbstractLoadedLife {
             animationTime = broadcastStatusEffect(status);
             overtimeAction = new DamageTask(webDamage, from, status, 1);
             overtimeDelay = 3000;
+        } else if (server.WeaponCharge.element(status.getSkill().getId()) == Element.FIRE
+                && statis.containsKey(MonsterStatus.POISON)) {
+            int tickDamage = (int) Math.min(Short.MAX_VALUE,
+                    (long) Math.max(0, initialDamage) * Math.max(0, elementalBoostPercent) / 100);
+            if (tickDamage <= 0 || hp.get() <= 1) return false;
+            status.setValue(MonsterStatus.POISON, tickDamage);
+            animationTime = broadcastStatusEffect(status);
+            overtimeAction = new DamageTask(tickDamage, from, status, 0);
+            overtimeDelay = 1000;
         } else if (status.getSkill().getId() == Outlaw.FLAME_THROWER) {
             int tickDamage = (int) Math.floor(Math.max(0, initialDamage) * (5.0 + Math.max(0, elementalBoostPercent)) / 100.0);
             if (tickDamage <= 0) {

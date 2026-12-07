@@ -45,6 +45,7 @@ import net.packet.InPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import server.StatEffect;
+import server.life.LifeFactory;
 import server.life.LifeFactory.loseItem;
 import server.life.MobAttackInfo;
 import server.life.MobAttackInfoFactory;
@@ -151,7 +152,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         if (!postReductionContract && attacker != null && damagefrom != -2
                 && (damage > 0 || (damage == 0 && damagefrom == -1)) && hasServerAttackData) {
             boolean magicHit = attackInfo != null && attackInfo.isMagic();
-            int reconstructed = reconstructMonsterHit(chr, attacker, attackInfo, magicHit);
+            int reconstructed = reconstructMonsterHit(chr, attacker, attackInfo, magicHit, c.supportsPostReductionDamage());
             int expected = isDeadlyAttack(attackInfo) ? Math.max(0, chr.getHp() - 1)
                     : applyIncomingReductions(chr, attacker, damagefrom, mpattack, reconstructed, magicHit);
             // The unversioned v83 field can safely opt in when it exactly matches
@@ -177,7 +178,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         int powerGuardReflection = 0;
         if (postReductionContract && !guardianMarker && damage >= 0) {
             boolean magicHit = attackInfo != null && attackInfo.isMagic();
-            int reconstructed = reconstructMonsterHit(chr, attacker, attackInfo, magicHit);
+            int reconstructed = reconstructMonsterHit(chr, attacker, attackInfo, magicHit, c.supportsPostReductionDamage());
             int expected = isDeadlyAttack(attackInfo) ? Math.max(0, chr.getHp() - 1)
                     : applyIncomingReductions(chr, attacker, damagefrom, mpattack, reconstructed, magicHit);
             if (damage > 0 && damage != expected) {
@@ -215,7 +216,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
                         int id = jobid * 10000 + 1002;
                         Skill manaReflectSkill = SkillFactory.getSkill(id);
                         if (chr.isBuffFrom(BuffStat.MANA_REFLECTION, manaReflectSkill) && chr.getSkillLevel(manaReflectSkill) > 0 && manaReflectSkill.getEffect(chr.getSkillLevel(manaReflectSkill)).makeChanceResult()) {
-                            int bouncedamage = ((postReductionContract ? reconstructMonsterHit(chr, attacker, attackInfo, attackInfo.isMagic()) : damage)
+                            int bouncedamage = ((postReductionContract ? reconstructMonsterHit(chr, attacker, attackInfo, attackInfo.isMagic(), c.supportsPostReductionDamage()) : damage)
                                     * manaReflectSkill.getEffect(chr.getSkillLevel(manaReflectSkill)).getX() / 100);
                             if (bouncedamage > attacker.getMaxHp() / 5) {
                                 bouncedamage = attacker.getMaxHp() / 5;
@@ -346,7 +347,7 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         }
     }
 
-    private static int reconstructMonsterHit(Character chr, Monster attacker, MobAttackInfo attackInfo, boolean magic) {
+    private static int reconstructMonsterHit(Character chr, Monster attacker, MobAttackInfo attackInfo, boolean magic, boolean postReductionClient) {
         if (chr == null || !chr.isAlive() || attacker == null || !attacker.isAlive() || attacker.isBuffed(MonsterStatus.NEUTRALISE)
                 || attacker.isBuffed(MonsterStatus.INERTMOB) || chr.getBuffedValue(BuffStat.DIVINE_BODY) != null) {
             return 0;
@@ -354,6 +355,14 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
 
         int power = attackInfo != null && attackInfo.getDamage() != null ? attackInfo.getDamage()
                 : (magic ? attacker.getStats().getMADamage() : attacker.getPADamage());
+        // OpenStoryRS renders Doom as a blue snail and reports its NX attack power.
+        // Keep legacy clients on their existing damage contract.
+        if (postReductionClient && attacker.isBuffed(MonsterStatus.DOOM)) {
+            Monster snail = LifeFactory.getMonster(100101);
+            if (snail != null) {
+                power = magic ? snail.getStats().getMADamage() : snail.getPADamage();
+            }
+        }
         MonsterStatus flatStatus = magic ? MonsterStatus.MATK : MonsterStatus.WATK;
         MonsterStatusEffect flatEffect = attacker.getStati(flatStatus);
         if (flatEffect != null) {

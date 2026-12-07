@@ -421,6 +421,10 @@ public class InventoryManipulator {
                 inv.unlockInventory();
             }
 
+            if (slot == -11 && inv.getItem(slot) == null) {
+                chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
+            }
+
             announceModifyInventory(c, item, fromDrop, allowZero);
         } else {
             int petid = item.getPetId();
@@ -637,6 +641,9 @@ public class InventoryManipulator {
         if (chr.getBuffedValue(BuffStat.BOOSTER) != null && ItemConstants.isWeapon(source.getItemId())) {
             chr.cancelBuffStats(BuffStat.BOOSTER);
         }
+        if (dst == -11 && (target == null || target.getItemId() / 10000 != source.getItemId() / 10000)) {
+            chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
+        }
 
         mods.add(new ModifyInventory(2, source, src));
         c.sendPacket(PacketCreator.modifyInventory(true, mods));
@@ -677,6 +684,9 @@ public class InventoryManipulator {
         }
         source.setPosition(dst);
         eqpInv.addItemFromDB(source);
+        if (src == -11) {
+            chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
+        }
         if (target != null) {
             target.setPosition(src);
             eqpdInv.addItemFromDB(target);
@@ -766,6 +776,9 @@ public class InventoryManipulator {
                     inv.removeSlot(src);
                 } finally {
                     inv.unlockInventory();
+                }
+                if (src == -11) {
+                    chr.cancelEffectFromBuffStat(BuffStat.WK_CHARGE);
                 }
             } else {
                 inv.removeSlot(src);

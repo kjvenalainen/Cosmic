@@ -105,6 +105,7 @@ import server.maps.MapObject;
 import server.maps.MapleMap;
 import tools.PacketCreator;
 import tools.Randomizer;
+import server.WeaponCharge;
 
 import java.awt.*;
 import java.util.ArrayList;
@@ -130,6 +131,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         public Point position = new Point();
         public List<Integer> explodedMesos;
         public Short attackDelay;
+        public StatEffect weaponChargeEffect;
+        public Skill weaponChargeSkill;
+        public int weaponChargeLevel;
+        public Long weaponChargeStart;
 
         public StatEffect getAttackEffect(Character chr, Skill theSkill) {
             Skill mySkill = theSkill;
@@ -403,21 +408,6 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         }
                     }
                     if (job == 121 || job == 122) {
-                        for (int charge = 1211005; charge < 1211007; charge++) {
-                            Skill chargeSkill = SkillFactory.getSkill(charge);
-                            if (player.isBuffFrom(BuffStat.WK_CHARGE, chargeSkill)) {
-                                if (totDamageToOneMonster > 0) {
-                                    if (charge == WhiteKnight.BW_ICE_CHARGE || charge == WhiteKnight.SWORD_ICE_CHARGE) {
-                                        monster.setTempEffectiveness(Element.ICE, ElementalEffectiveness.WEAK, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY() * 1000);
-                                        break;
-                                    }
-                                    if (charge == WhiteKnight.BW_FIRE_CHARGE || charge == WhiteKnight.SWORD_FIRE_CHARGE) {
-                                        monster.setTempEffectiveness(Element.FIRE, ElementalEffectiveness.WEAK, chargeSkill.getEffect(player.getSkillLevel(chargeSkill)).getY() * 1000);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
                         if (job == 122) {
                             for (int charge = 1221003; charge < 1221004; charge++) {
                                 Skill chargeSkill = SkillFactory.getSkill(charge);
@@ -501,6 +491,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                                 }
                             }
                         }
+                    }
+                    if (!attack.magic && !attack.ranged && attack.weaponChargeSkill != null && attack.weaponChargeLevel > 0) {
+                        WeaponCharge.applyStatus(player, monster, attack.weaponChargeSkill, totDamageToOneMonster,
+                                YamlConfig.config.server, () -> Randomizer.nextInt(100));
                     }
                     if (totDamageToOneMonster > 0 && attackEffect != null) {
                         Map<MonsterStatus, Integer> attackEffectStati = attackEffect.getMonsterStati();
@@ -588,6 +582,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         ret.skill = p.readInt();
         ret.ranged = ranged;
         ret.magic = magic;
+        ret.weaponChargeEffect = chr.getBuffEffect(BuffStat.WK_CHARGE);
+        if (ret.weaponChargeEffect != null) {
+            ret.weaponChargeStart = chr.getBuffedStarttime(BuffStat.WK_CHARGE);
+            ret.weaponChargeSkill = SkillFactory.getSkill(ret.weaponChargeEffect.getSourceId());
+            if (ret.weaponChargeSkill != null) {
+                ret.weaponChargeLevel = chr.getSkillLevel(ret.weaponChargeSkill);
+            }
+        }
 
         if (ret.skill > 0) {
             ret.skilllevel = chr.getSkillLevel(ret.skill);
@@ -693,7 +695,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 calcDmgMax = effect.getMoneyCon() * 10;
                 calcDmgMax = (int) Math.floor(calcDmgMax * 1.5);
             } else {
-                skillDamageMultiplier *= Math.max(0, effect.getDamage()) / 100.0;
+                int damagePercent = effect.getDamage();
+                if (ret.skill == WhiteKnight.CHARGE_BLOW) {
+                    int advancedLevel = chr.getSkillLevel(Paladin.ADVANCED_CHARGE);
+                    if (advancedLevel > 0) {
+                        damagePercent = SkillFactory.getSkill(Paladin.ADVANCED_CHARGE).getEffect(advancedLevel).getDamage();
+                    }
+                }
+                skillDamageMultiplier *= Math.max(0, damagePercent) / 100.0;
             }
         }
 
@@ -800,24 +809,22 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             long targetMaxDamage = calcDmgMax;
             double chargeDamageMultiplier = 1.0;
             Element chargeElement = null;
-            if (chr.getBuffEffect(BuffStat.WK_CHARGE) != null) {
-                int sourceId = chr.getBuffSource(BuffStat.WK_CHARGE);
-                Skill chargeSkill = SkillFactory.getSkill(sourceId);
-                int chargeLevel = chr.getSkillLevel(chargeSkill);
+            boolean chargeImmune = false;
+            if (ret.weaponChargeSkill != null) {
+                int sourceId = ret.weaponChargeSkill.getId();
+                int chargeLevel = ret.weaponChargeLevel;
                 chargeElement = weaponChargeElement(sourceId);
                 if (!magic && chargeElement != null && chargeLevel > 0) {
-                    StatEffect chargeEffect = chargeSkill.getEffect(chargeLevel);
+                    StatEffect chargeEffect = ret.weaponChargeEffect;
                     chargeDamageMultiplier = Math.max(0, chargeEffect.getDamage()) / 100.0;
                     if (monster != null) {
                         ElementalEffectiveness effectiveness = monster.getElementalEffectiveness(chargeElement);
                         if (effectiveness == ElementalEffectiveness.WEAK || effectiveness == ElementalEffectiveness.STRONG) {
-                            boolean holy = chargeElement == Element.HOLY;
-                            double multiplier = effectiveness == ElementalEffectiveness.WEAK
-                                    ? (holy ? 1.2 : 1.05) + chargeLevel * 0.015
-                                    : (holy ? 0.8 : 0.95) - chargeLevel * 0.015;
-                            targetMaxDamage = (long) Math.floor(targetMaxDamage * Math.max(0, multiplier));
+                            double multiplier = WeaponCharge.damageEffectiveness(chargeElement, chargeLevel, effectiveness);
+                            targetMaxDamage = (long) Math.floor(targetMaxDamage * multiplier);
                         } else if (effectiveness == ElementalEffectiveness.IMMUNE) {
                             targetMaxDamage = 1;
+                            chargeImmune = true;
                         }
                     }
                 }
@@ -870,6 +877,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
             for (int j = 0; j < ret.numDamage; j++) {
                 int damage = p.readInt();
+                if (chargeImmune) {
+                    damage = damage == 0 ? 0 : 1;
+                }
                 long clampedBaseDamage = Math.max(1, Math.min(99_999, targetMaxDamage));
                 CriticalDamage critical = !magic ? criticalMultiplier(chr, monster, sharpEyes)
                         : new CriticalDamage(false, 1.0);
