@@ -97,7 +97,11 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
                 Skill advcombo = SkillFactory.getSkill(advcomboid);
                 StatEffect ceffect;
                 int advComboSkillLevel = chr.getSkillLevel(advcombo);
-                if (advComboSkillLevel > 0) {
+                boolean gmAtThirdJob = chr.isGM() && chr.getJob() == Job.DAWNWARRIOR3;
+                boolean advancedComboAvailable = advComboSkillLevel > 0
+                        && (chr.getJob().isA(Job.HERO) || chr.getJob().isA(Job.DAWNWARRIOR3))
+                        && !gmAtThirdJob;
+                if (advancedComboAvailable) {
                     ceffect = advcombo.getEffect(advComboSkillLevel);
                 } else {
                     int comboLv = chr.getSkillLevel(combo);
@@ -114,7 +118,7 @@ public final class CloseRangeDamageHandler extends AbstractDealDamageHandler {
                 if (ceffect != null) {
                     if (orbcount < ceffect.getX() + 1) {
                         int neworbcount = orbcount + 1;
-                        if (advComboSkillLevel > 0 && ceffect.makeChanceResult()) {
+                        if (advancedComboAvailable && ceffect.makeChanceResult()) {
                             if (neworbcount <= ceffect.getX()) {
                                 neworbcount++;
                             }

@@ -702,7 +702,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             boolean dawnWarrior = chr.getJob().isA(Job.DAWNWARRIOR1);
             int comboSkillId = dawnWarrior ? DawnWarrior.COMBO : Crusader.COMBO;
             int advancedComboSkillId = dawnWarrior ? DawnWarrior.ADVANCED_COMBO : Hero.ADVANCED_COMBO;
-            int selectedComboSkillId = comboBuff > 6 && chr.getSkillLevel(advancedComboSkillId) > 0
+            boolean gmAtThirdJob = chr.isGM() && chr.getJob() == Job.DAWNWARRIOR3;
+            boolean advancedComboAvailable = chr.getSkillLevel(advancedComboSkillId) > 0
+                    && (chr.getJob().isA(Job.HERO) || chr.getJob().isA(Job.DAWNWARRIOR3))
+                    && !gmAtThirdJob;
+            int selectedComboSkillId = comboBuff > 6 && advancedComboAvailable
                     ? advancedComboSkillId : comboSkillId;
             Skill comboSkill = SkillFactory.getSkill(selectedComboSkillId);
             int comboLevel = chr.getSkillLevel(comboSkill);
